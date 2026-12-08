@@ -13,7 +13,7 @@ kinds of work. Read a guide only when the task calls for it.
 
 ## Code Style
 
-- **.NET 10**, nullable reference types enabled, implicit usings enabled.
+- **.NET 11**, nullable reference types enabled, implicit usings enabled.
 - **File-scoped namespaces** — enforced as error in `.editorconfig`.
 - **Explicit types instead of `var`**, unless the type is apparent from the right-hand side (e.g. `var items = new List<string>()`) — enforced as error (IDE0008). This includes `foreach` loops and deconstructions (`(int a, string b) = ...`). Write the non-nullable type (`Option<int>`, `T`), not the nullable type that `var` would infer (`Option<int>?`, `T?`). Use `?` only where the value really can be null, such as the `out` value of `Dictionary.TryGetValue()`.
 - **Fixed-width numeric values**: type a value that has a fixed bit width with the bit-width framework name (`Int16`, `UInt16`, `Int32`, `UInt32`, `Int64`, `UInt64`) rather than the language keyword, so the width is explicit in the type — for example a CIP or Logix data type's value. Use the language keywords (`int`, `string`, `bool`, `byte`, …) everywhere else, such as counts, indices, sizes, and loop variables. `byte`, `sbyte`, `float`, and `double` have no bit-width framework name, so they keep the keyword.
