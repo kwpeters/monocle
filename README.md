@@ -5,8 +5,8 @@
 Modern .NET libraries and apps.
 
 - See `global.json` for the SDK version used for development.
-- For the target platform .NET version for each project, see the `<TargetFramework>`
-  setting in each project's `.csproj` file.
+- The target platform .NET version of every project is set once,
+  by the `<TargetFramework>` setting in `Directory.Build.props`.
 
 ### Project Structure
 
