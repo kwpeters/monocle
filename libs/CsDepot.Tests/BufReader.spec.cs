@@ -246,6 +246,66 @@ public class BufReaderTests
     }
 
     //
+    // ── PeekByte ────────────────────────────────────────────────────────
+    //
+
+    [Fact]
+    public void PeekByte_ReturnsTheByteAtTheOffsetAheadWithoutAdvancing()
+    {
+        BufReader reader = new(new byte[] { 0x01, 0x02, 0x03 });
+        reader.ReadBytes(1).ThrowIfError();
+
+        Assert.Equal(0x02, reader.PeekByte(0).GetValue());
+        Assert.Equal(0x03, reader.PeekByte(1).GetValue());
+        Assert.Equal(1, reader.OffsetBytes);
+    }
+
+
+    [Fact]
+    public void PeekByte_WhenOffsetIsTheLastByte_ReturnsIt()
+    {
+        BufReader reader = new(new byte[] { 0x01, 0x02 });
+
+        Assert.Equal(0x02, reader.PeekByte(1).GetValue());
+    }
+
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(100)]
+    [InlineData(-1)]
+    public void PeekByte_WhenOffsetIsPastTheEndOrNegative_ReturnsNone(int offset)
+    {
+        BufReader reader = new(new byte[] { 0x01, 0x02 });
+
+        Assert.True(reader.PeekByte(offset).IsNone);
+        Assert.Equal(0, reader.OffsetBytes);
+    }
+
+
+    [Fact]
+    public void PeekByte_WhenNoBytesRemain_ReturnsNone()
+    {
+        BufReader reader = new(new byte[] { 0x01 });
+        reader.ReadBytes(1).ThrowIfError();
+
+        Assert.True(reader.PeekByte(0).IsNone);
+    }
+
+
+    [Fact]
+    public void PeekByte_InsideAnAttempt_LooksFromTheAttemptOffset()
+    {
+        BufReader reader = new(new byte[] { 0x01, 0x02, 0x03 });
+        reader.ReadBytes(1).ThrowIfError();
+
+        byte peeked = reader.Attempt(r => SuccessE<byte, string>(r.PeekByte(0).GetValue())).ThrowIfError();
+
+        Assert.Equal(0x02, peeked);
+        Assert.Equal(1, reader.OffsetBytes);
+    }
+
+    //
     // ── Usage examples ──────────────────────────────────────────────────
     //
 

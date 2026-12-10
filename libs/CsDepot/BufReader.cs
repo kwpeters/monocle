@@ -183,4 +183,25 @@ public sealed class BufReader
 
         return result;
     }
+
+
+    /// <summary>
+    /// Looks at a byte without reading it.  The offset does not change.
+    /// </summary>
+    /// <param name="offset">How many bytes ahead of the current offset to look.
+    /// 0 is the next byte to read.</param>
+    /// <returns>The byte, or <c>None</c> if <paramref name="offset"/> is negative
+    /// or the byte is past the end of the buffer.</returns>
+    public Option<byte>
+    PeekByte(
+        int offset
+    )
+    {
+        if (offset < 0 || offset >= this.NumRemainingBytes)
+        {
+            return none;
+        }
+
+        return Some(this._buffer.Span[this.OffsetBytes + offset]);
+    }
 }

@@ -84,7 +84,9 @@ A closed set of predefined instances (an enumeration-like type whose values carr
 
 ### 3.4 Domain types and unions
 
-Domain types **never** reference, derive from, or implement a union. Because they know nothing about unions, one domain type can appear in any number of them. `Circle` appears in both `Shape` and `Drawable`.
+Domain types **never** derive from or implement a union, and they do not know which unions wrap them. Because of that, one domain type can appear in any number of unions. `Circle` appears in both `Shape` and `Drawable`.
+
+A domain type **may** use a union as the type of a property, a parameter or a return value. For example, a `Port` can hold a `LinkAddress` union. The union stays a separate type that wraps other domain types through its cases. The domain type refers to the union only as a value it holds or passes, never as something it derives from or is a case of.
 
 ## 4. DTOs
 

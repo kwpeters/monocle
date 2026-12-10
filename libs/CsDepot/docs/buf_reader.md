@@ -27,14 +27,15 @@ A `BufReader` holds a buffer of bytes and an offset into it, which starts at
 0. Each successful read returns the value and moves the offset past it. A
 failed read returns an error and leaves the offset where it was.
 
-| Member | What it does |
-| --- | --- |
-| `new BufReader(bytes)` | Creates a reader at offset 0 |
-| `OffsetBytes` | The offset of the next byte to read |
-| `NumRemainingBytes` | How many bytes are left |
-| `ReadBytes(n)` | Reads exactly `n` bytes |
-| `Align(n)` | Reads the pad bytes needed to reach the next multiple of `n` (section 5) |
-| `Attempt(r => ...)` | Reads several values as one unit (section 4) |
+| Member                 | What it does                                                                                    |
+| ---------------------- | ----------------------------------------------------------------------------------------------- |
+| `new BufReader(bytes)` | Creates a reader at offset 0                                                                    |
+| `OffsetBytes`          | The offset of the next byte to read                                                             |
+| `NumRemainingBytes`    | How many bytes are left                                                                         |
+| `ReadBytes(n)`         | Reads exactly `n` bytes                                                                         |
+| `Align(n)`             | Reads the pad bytes needed to reach the next multiple of `n` (section 5)                        |
+| `Attempt(r => ...)`    | Reads several values as one unit (section 4)                                                    |
+| `PeekByte(n)`          | Returns the byte `n` positions ahead without reading it, or `None` if there is none (section 4) |
 
 A read that runs out of bytes fails with an error such as "Cannot read 2
 byte(s) at offset 3. Only 1 are available." Offsets in error messages always
@@ -122,6 +123,19 @@ r.ReadBytes(length).MapSuccess(payload =>
 
 The calls are nested so that the last step can still see `status`. Each
 `from` adds one more name, without you having to write the nesting.
+
+### Looking ahead
+
+`PeekByte(n)` returns the byte `n` positions ahead of the offset, without
+reading it, so the offset does not change. `PeekByte(0)` is the next byte to
+read. It returns `None` if `n` is negative or the byte is past the end of the
+buffer. Use it to decide how to read the next field, such as which of several
+structures follows, when you don't want to read the byte first and then undo
+the read with `Attempt`.
+
+```csharp
+Option<byte> next = reader.PeekByte(0);    // None when no bytes remain
+```
 
 ## 5. Padding and alignment
 
@@ -223,5 +237,7 @@ Two differences from `BufReader`:
   anywhere fails the structure and leaves the reader where it started.
 - Inside `Attempt`, `Align` counts from the start of the attempt, so pads are
   relative to the start of the structure.
+- `PeekByte(n)` looks at an upcoming byte without reading it, so the offset
+  does not change.
 - `BufWriter` is the write side: `WriteBytes` appends a value's `Encode()`
   output and `AlignTo` writes pad bytes.
