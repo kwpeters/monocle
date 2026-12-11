@@ -2,46 +2,33 @@
 // At least a portion of the code below was created using AI tool Claude Code.
 //
 
-using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using FnUtil;
 
 namespace ExampleLib.Drawing;
 
 
 //
-// A domain union: a closed set of cases.  The private constructor means only
-// nested types can derive from it.  Each case wraps exactly one domain type in a
-// property named Value.
+// A domain union: a closed set of cases, where each case is an existing domain
+// type.  A Circle or a Rect converts to a Shape implicitly, so a case needs no
+// wrapper of its own.  Read a Shape only by pattern matching on its case types;
+// the compiler checks that a switch covers every case.  A Shape is a class that
+// is never null, so the nullable analysis catches an empty one.
 //
 // Domain unions are never serialized, so they carry no JSON attributes.
 // ShapeDto is its JSON shape.
 //
-public abstract record class Shape
+[Union]
+public sealed class Shape : UnionBase
 {
-    //------------------------------------------------------------------------------
-    // Constructors
-    //------------------------------------------------------------------------------
+    public Shape(Circle value) : base(value) { }
+    public Shape(Rect value) : base(value) { }
 
-    private Shape() { }
-
-    //------------------------------------------------------------------------------
-    // Instance methods
-    //------------------------------------------------------------------------------
 
     // Behavior that spans the cases is a switch expression on the union.  The
-    // compiler does not check that the switch is exhaustive, so it ends with an
-    // arm that throws UnreachableException.
+    // compiler checks that it is exhaustive, so there is no discard arm.
     public string Describe() => this switch {
-        Shape.CircleCase({ Radius: double r }) => $"Circle, radius {r}",
-        Shape.RectCase({ Width: double w, Height: double h }) => $"{w} x {h} rectangle",
-        _ => throw new UnreachableException()
+        Circle { Radius: double r } => $"Circle, radius {r}",
+        Rect { Width: double w, Height: double h } => $"{w} x {h} rectangle",
     };
-
-    //------------------------------------------------------------------------------
-    // Nested types
-    //------------------------------------------------------------------------------
-
-    public sealed record class CircleCase(Circle Value) : Shape;
-
-
-    public sealed record class RectCase(Rect Value) : Shape;
 }

@@ -3,6 +3,7 @@
 //
 
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
 using FnUtil;
 
@@ -11,15 +12,19 @@ namespace CsDepot;
 
 /// <summary>
 /// Checks that discriminated unions follow the conventions in
-/// docs/csharp_data_modeling.md.  [JsonDerivedType] is only metadata that the
-/// compiler does not check against a union's nested cases, so every assembly
-/// that defines unions runs these checks from a unit test.
+/// docs/csharp_data_modeling.md.  The compiler does not check these, so every
+/// assembly that defines unions runs these checks from a unit test.
 /// </summary>
 /// <remarks>
-/// A union whose name ends in "Dto" is a DTO union.  It is serialized, so it
-/// must carry the JSON attributes, and its cases must wrap DTOs.  Any other
-/// union is a domain union.  Domain unions are never serialized, so they must
-/// not carry JSON attributes, and their cases must not wrap DTOs.
+/// A union is a class-based C# 15 union: a sealed class with [Union] that derives
+/// from <see cref="UnionBase"/>.  Its case types are existing types, found as the
+/// parameter types of its public constructors.
+///
+/// A union whose name ends in "Dto" is a DTO union.  It is serialized, so it has
+/// [JsonConverter(typeof(UnionJsonConverter))] and its case types are DTOs.  Any
+/// other union is a domain union.  Domain unions are never serialized, so they
+/// must not carry JSON attributes, and their case types are not DTOs.  Every case
+/// type of either kind is a record with no public setters.
 /// </remarks>
 public static class UnionConventions
 {
@@ -30,10 +35,7 @@ public static class UnionConventions
     private const BindingFlags AllInstanceMembers =
         BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
 
-    private const BindingFlags AllNestedTypes = BindingFlags.Public | BindingFlags.NonPublic;
-
-    private const BindingFlags DeclaredPublicProperties =
-        BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+    private const BindingFlags PublicInstanceMembers = BindingFlags.Public | BindingFlags.Instance;
 
     private const string DtoSuffix = "Dto";
 
@@ -42,17 +44,16 @@ public static class UnionConventions
     //------------------------------------------------------------------------------
 
     /// <summary>
-    /// Finds the unions defined in an assembly.  Unions are found by their shape
-    /// (a top-level abstract class with nested types derived from it), not by
-    /// attribute, so that a DTO union missing its [JsonPolymorphic] attribute is
-    /// still found.
+    /// Finds the unions defined in an assembly.  Unions are found by deriving from
+    /// <see cref="IUnion"/>, not by attribute, so that a union missing its [Union]
+    /// attribute is still found.
     /// </summary>
     public static IReadOnlyList<Type>
     FindUnions(
         Assembly assembly
     ) =>
         assembly.GetTypes()
-        .Where((type) => type.DeclaringType is null && IsUnionShaped(type))
+        .Where((type) => type.DeclaringType is null && IsUnionClass(type))
         .ToList();
 
 
@@ -74,76 +75,40 @@ public static class UnionConventions
     public static IReadOnlyList<string>
     FindViolations(
         Type union
-    ) =>
-        IsDto(union) ? DtoUnionViolations(union) : DomainUnionViolations(union);
-
-
-    private static List<string>
-    DtoUnionViolations(
-        Type union
     )
     {
-        List<Type> cases = NestedCases(union);
-        List<JsonDerivedTypeAttribute> registrations =
-            [.. union.GetCustomAttributes<JsonDerivedTypeAttribute>()];
+        List<Type> cases = UnionClassCases(union);
+        IEnumerable<string> jsonViolations =
+            IsDto(union) ? ConverterViolations(union) : NoJsonAttributeViolations(union);
 
         return
         [
-            .. DiscriminatorViolations(union),
-            .. ConstructorViolations(union),
-            .. RegistrationViolations(union, cases, registrations),
-            .. KindViolations(union, registrations),
-            .. cases.SelectMany((caseType) => DtoCaseViolations(union, caseType, registrations)),
+            .. DeclarationViolations(union),
+            .. jsonViolations,
+            .. cases.SelectMany((caseType) => CaseTypeViolations(union, caseType)),
+            .. cases.SelectMany((caseType) => ImmutabilityViolations(union, caseType)),
         ];
     }
 
 
-    private static List<string>
-    DomainUnionViolations(
-        Type union
-    ) =>
-    [
-        .. NoJsonAttributeViolations(union),
-        .. ConstructorViolations(union),
-        .. NestedCases(union).SelectMany((caseType) => DomainCaseViolations(union, caseType)),
-    ];
+    // UnionBase is the base of the union classes, not a union itself.
+    private static bool IsUnionClass(Type type) =>
+        type.IsClass && type != typeof(UnionBase) && typeof(IUnion).IsAssignableFrom(type);
 
 
-    private static bool IsUnionShaped(Type type) =>
-        type.IsClass && type.IsAbstract && !type.IsSealed && NestedCases(type).Count > 0;
-
-
+    // A union has one public constructor for each case type, and each takes
+    // the case as its one parameter.
     private static List<Type>
-    NestedCases(
+    UnionClassCases(
         Type union
     ) =>
-        [.. union.GetNestedTypes(AllNestedTypes).Where((nested) => nested.IsSubclassOf(union))];
+        [.. union.GetConstructors(PublicInstanceMembers)
+            .Select((constructor) => constructor.GetParameters())
+            .Where((parameters) => parameters.Length == 1)
+            .Select((parameters) => parameters[0].ParameterType)];
 
 
     private static bool IsDto(Type type) => type.Name.EndsWith(DtoSuffix, StringComparison.Ordinal);
-
-
-    // The name of the concept a type models.  "CircleDto" and "Circle" are both
-    // "Circle".
-    private static string ConceptName(Type type) =>
-        IsDto(type) ? type.Name[..^DtoSuffix.Length] : type.Name;
-
-
-    // A DTO union is configured for polymorphic JSON with the "kind" discriminator.
-    private static IEnumerable<string>
-    DiscriminatorViolations(
-        Type union
-    )
-    {
-        if (union.GetCustomAttribute<JsonPolymorphicAttribute>() is not { } polymorphic)
-        {
-            yield return $"{union.Name} has no [JsonPolymorphic] attribute.";
-        }
-        else if (polymorphic.TypeDiscriminatorPropertyName != "kind")
-        {
-            yield return $"{union.Name} must use \"kind\" as its type discriminator property.";
-        }
-    }
 
 
     // A domain union is never serialized, so it has no JSON attributes.  Its DTO
@@ -154,7 +119,8 @@ public static class UnionConventions
     )
     {
         if (union.IsDefined(typeof(JsonPolymorphicAttribute)) ||
-            union.IsDefined(typeof(JsonDerivedTypeAttribute)))
+            union.IsDefined(typeof(JsonDerivedTypeAttribute)) ||
+            union.IsDefined(typeof(JsonConverterAttribute)))
         {
             yield return
                 $"{union.Name} is a domain union and must not have JSON attributes. " +
@@ -163,174 +129,101 @@ public static class UnionConventions
     }
 
 
-    // The union is closed: its parameterless constructor is private, so only
-    // nested types can derive from it.
+    // A union is sealed, has [Union] (without it the compiler does not treat
+    // the class as a union, so a switch is not checked), and derives from
+    // UnionBase, which rejects a null payload and supplies equality.
     private static IEnumerable<string>
-    ConstructorViolations(
+    DeclarationViolations(
         Type union
     )
     {
-        Option<ConstructorInfo> parameterless = union
-            .GetConstructor(AllInstanceMembers, binder: null, Type.EmptyTypes, modifiers: null)
-            .ToOption();
-
-        if (!parameterless.Exists((constructor) => constructor.IsPrivate))
+        if (!union.IsSealed)
         {
-            yield return $"{union.Name} must have a private parameterless constructor.";
+            yield return $"{union.Name} must be sealed.";
+        }
+
+        if (!union.IsDefined(typeof(UnionAttribute)))
+        {
+            yield return $"{union.Name} must have the [Union] attribute.";
+        }
+
+        if (!union.IsSubclassOf(typeof(UnionBase)))
+        {
+            yield return $"{union.Name} must derive from UnionBase.";
         }
     }
 
 
-    // The registered [JsonDerivedType] entries exactly match the nested cases.
-    // This catches a case with no registration (the common mistake) and a
-    // registration that points at a removed case.
+    // A DTO union is serialized by UnionJsonConverter.
     private static IEnumerable<string>
-    RegistrationViolations(
-        Type union,
-        List<Type> cases,
-        List<JsonDerivedTypeAttribute> registrations
+    ConverterViolations(
+        Type union
     )
     {
-        HashSet<Type> registered = [.. registrations.Select((registration) => registration.DerivedType)];
+        Option<JsonConverterAttribute> converter = union.GetCustomAttribute<JsonConverterAttribute>().ToOption();
 
-        foreach (Type caseType in cases.Where((caseType) => !registered.Contains(caseType)))
+        if (!converter.Exists((attribute) => attribute.ConverterType == typeof(UnionJsonConverter)))
         {
-            yield return $"{union.Name}.{caseType.Name} has no [JsonDerivedType] registration.";
-        }
-
-        foreach (Type derived in registered.Where((derived) => !cases.Contains(derived)))
-        {
-            yield return $"{union.Name} registers {derived.Name}, which is not one of its nested cases.";
+            yield return $"{union.Name} must have [JsonConverter(typeof(UnionJsonConverter))].";
         }
     }
 
 
-    // Every registration has a unique, non-blank string "kind".
+    // A DTO union's cases are DTOs, and a domain union's cases are not.
     private static IEnumerable<string>
-    KindViolations(Type union, List<JsonDerivedTypeAttribute> registrations)
-    {
-        if (registrations.Any(HasNoKind))
-        {
-            yield return $"{union.Name} has a [JsonDerivedType] registration without a string kind.";
-        }
-
-        IEnumerable<string> duplicates = registrations
-            .Select((registration) => registration.TypeDiscriminator)
-            .OfType<string>()
-            .GroupBy((kind) => kind)
-            .Where((group) => group.Count() > 1)
-            .Select((group) => group.Key);
-
-        foreach (string duplicate in duplicates)
-        {
-            yield return $"{union.Name} registers the kind \"{duplicate}\" more than once.";
-        }
-    }
-
-
-    private static bool HasNoKind(JsonDerivedTypeAttribute registration) =>
-        registration.TypeDiscriminator is not string kind || string.IsNullOrWhiteSpace(kind);
-
-
-    // A DTO union case follows the shared case rules, wraps a DTO, and is
-    // registered with the lowerCamelCase name of its concept.  A case wrapping
-    // CircleDto is registered as "circle".
-    private static IEnumerable<string>
-    DtoCaseViolations(Type union, Type caseType, List<JsonDerivedTypeAttribute> registrations)
-    {
-        string name = $"{union.Name}.{caseType.Name}";
-
-        foreach (string violation in SharedCaseViolations(name, caseType))
-        {
-            yield return violation;
-        }
-
-        Option<PropertyInfo> value = CaseValue(caseType);
-        if (value.IsNone)
-        {
-            yield break;
-        }
-
-        Type valueType = value.GetValue().PropertyType;
-
-        if (!IsDto(valueType))
-        {
-            yield return $"{name} wraps {valueType.Name}, which is not a DTO. A DTO union's cases wrap DTOs.";
-        }
-
-        string conceptName = ConceptName(valueType);
-        string expectedKind = char.ToLowerInvariant(conceptName[0]) + conceptName[1..];
-        IEnumerable<string> wrongKinds = registrations
-            .Where((registration) => registration.DerivedType == caseType)
-            .Select((registration) => registration.TypeDiscriminator)
-            .OfType<string>()
-            .Where((kind) => kind != expectedKind);
-
-        foreach (string kind in wrongKinds)
-        {
-            yield return $"{name} must be registered with the kind \"{expectedKind}\", not \"{kind}\".";
-        }
-    }
-
-
-    // A domain union case follows the shared case rules and wraps a domain type.
-    private static IEnumerable<string>
-    DomainCaseViolations(
+    CaseTypeViolations(
         Type union,
         Type caseType
     )
     {
-        string name = $"{union.Name}.{caseType.Name}";
-
-        foreach (string violation in SharedCaseViolations(name, caseType))
+        if (IsDto(union) && !IsDto(caseType))
         {
-            yield return violation;
+            yield return $"{union.Name} has the case {caseType.Name}, which is not a DTO. A DTO union's cases are DTOs.";
         }
-
-        if (CaseValue(caseType).Exists((value) => IsDto(value.PropertyType)))
+        else if (!IsDto(union) && IsDto(caseType))
         {
-            Type valueType = CaseValue(caseType).GetValue().PropertyType;
-            yield return $"{name} wraps {valueType.Name}, which is a DTO. A domain union's cases wrap domain types.";
+            yield return $"{union.Name} has the case {caseType.Name}, which is a DTO. A domain union's cases are domain types.";
         }
     }
 
 
-    // Every case is a public sealed nested record with exactly one property,
-    // named Value.  Its name is {Concept}Case, where Concept is the wrapped
-    // type's name without any "Dto" suffix.
+    // A case type is a record, and has no public setter other than init, and no
+    // public field that can be assigned.
     private static IEnumerable<string>
-    SharedCaseViolations(
-        string name,
+    ImmutabilityViolations(
+        Type union,
         Type caseType
     )
     {
-        if (!caseType.IsNestedPublic || !caseType.IsSealed)
+        string prefix = $"{union.Name} has the case {caseType.Name}, ";
+
+        if (!IsRecord(caseType))
         {
-            yield return $"{name} must be a public sealed nested type.";
+            yield return prefix + "which is not a record.";
         }
 
-        Option<PropertyInfo> value = CaseValue(caseType);
-        if (value.IsNone)
+        foreach (PropertyInfo property in caseType.GetProperties(PublicInstanceMembers).Where(HasPublicNonInitSetter))
         {
-            yield return $"{name} must have exactly one property, named Value.";
-            yield break;
+            yield return prefix + $"whose property {property.Name} has a setter that is not init-only.";
         }
 
-        string expectedName = ConceptName(value.GetValue().PropertyType) + "Case";
-
-        if (caseType.Name != expectedName)
+        foreach (FieldInfo field in caseType.GetFields(PublicInstanceMembers).Where((field) => !field.IsInitOnly))
         {
-            yield return $"{name} must be named {expectedName}.";
+            yield return prefix + $"whose field {field.Name} is public and not read-only.";
         }
     }
 
 
-    // The case's single property, when it has exactly one and it is named Value.
-    private static Option<PropertyInfo>
-    CaseValue(
-        Type caseType
+    // The compiler gives every record a "<Clone>$" method.
+    private static bool IsRecord(Type type) =>
+        type.GetMethod("<Clone>$", AllInstanceMembers) is not null;
+
+
+    // An init setter is one whose return parameter has the IsExternalInit modifier.
+    private static bool
+    HasPublicNonInitSetter(
+        PropertyInfo property
     ) =>
-        caseType.GetProperties(DeclaredPublicProperties) is [{ Name: "Value" } value] ?
-            F.Some(value) :
-            F.none;
+        property.SetMethod is { IsPublic: true } setter &&
+        !setter.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(IsExternalInit));
 }

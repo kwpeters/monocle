@@ -18,7 +18,7 @@ Every data type is a **domain type** (models the problem, never serialized) or a
 - **D. New case on an existing union.**
 
 A type that is serialized needs both: do workflow A for the domain type, then B
-for its DTO. Every union case wraps a type that already exists; do A (and B) for
+for its DTO. Every union case is a type that already exists; do A (and B) for
 it first.
 
 ## A. New domain type
@@ -63,21 +63,21 @@ Model it on `libs/ExampleLib/PersonDto.cs`.
 
 Model it on `libs/ExampleLib/Drawing/Shape.cs` and `ShapeDto.cs`.
 
-1. Create `<Union>.cs`: `public abstract record class <Union>` with a
-   `private <Union>() { }` constructor and, per case, a nested
-   `public sealed record class <Concept>Case(<Concept> Value) : <Union>;`.
-   It carries no JSON attributes (guide 5.2).
-2. Put behavior that spans the cases on the union, as a `switch` on `this` with a
-   positional pattern per case, ending with `_ => throw new UnreachableException()`.
-   That is the only discard arm: list every case explicitly (guide 5.4).
+1. Create `<Union>.cs`: `[Union] public sealed class <Union> : UnionBase`, with
+   one public constructor per case type, each written
+   `public <Union>(<Case> value) : base(value) { }`. Every case type is an
+   existing record with no public setters; create any missing one first (A or
+   B). The union carries no JSON attributes (guide 5.2).
+2. Put behavior that spans the cases in the union's body, as a `switch` on `this`
+   with one arm per case type. List every case: no discard arm and no `null` arm,
+   because the compiler reports a missing case (guide 5.1, 5.4).
 3. If the union is serialized, create `<Union>Dto.cs` (guide 5.3):
-   - `[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]` on
-     `public abstract record class <Union>Dto` with a private constructor;
-   - per case, `public sealed record class <Concept>Case(<Concept>Dto Value) : <Union>Dto;`
-     and `[JsonDerivedType(typeof(<Union>Dto.<Concept>Case), "<concept>")]`, where
-     the kind is the lowerCamelCase concept name. If the concept already appears
-     in another DTO union, reuse that union's kind string;
-   - `<Union>DtoExt` with `FromDomain` and `ToDomain`, one arm per case.
+   - `[JsonConverter(typeof(UnionJsonConverter))]` and `[Union]` on
+     `public sealed class <Union>Dto : UnionBase`, with one constructor per
+     `<Case>Dto`;
+   - `<Union>DtoExt` with `FromDomain` and `ToDomain`, one arm per case. The
+     `kind` written for a case is the case type's name without `Dto`, in
+     lowerCamelCase, so no registration is needed.
 4. If `<Library>.Tests` has no `UnionRegistration.spec.cs`, copy
    `libs/ExampleLib.Tests/UnionRegistration.spec.cs`, fix its namespace, and set
    `_targetAssembly` to a type from the library.
@@ -87,18 +87,19 @@ Model it on `libs/ExampleLib/Drawing/Shape.cs` and `ShapeDto.cs`.
    `libs/ExampleLib.Tests/Drawing/ShapeDto.spec.cs`, including the mapping
    round-trip test driven by `<Union>Tests.Samples`.
 
+Never assign null to a union or suppress its nullable warning, never leave an
+unfilled array of one, never read `Value`, and never use `with` on a union
+(guide 5.1).
+
 ## D. New case on an existing union
 
-1. Add the nested `<Concept>Case` record to the domain union.
-2. If a `<Union>Dto` exists, add the matching case and its `[JsonDerivedType]`
-   attribute there, reusing the kind string if the concept appears in another
-   DTO union.
-3. Find every `switch` on both unions. The compiler does not flag missing arms,
-   and switches can live outside the union and `<Union>DtoExt`, so search the
-   whole repo for the unions' case names (for example,
-   `grep -rnE "<Union>(Dto)?\.[A-Za-z]*Case" --include=*.cs`). Add an explicit arm
-   to each, before the `UnreachableException` arm. If a switch handles cases
-   with any other discard arm, replace it with explicit arms.
+1. Add a constructor for the case type to the union. It is an existing record
+   with no public setters.
+2. If a `<Union>Dto` exists, add a constructor for the DTO of that type to it.
+   Its `kind` follows from the type's name.
+3. Build. The compiler reports every `switch` on both unions that lacks an arm
+   (CS8509), including the mapping arms in `<Union>DtoExt`. Add an explicit arm
+   to each; never a discard arm.
 4. Add a sample to `<Union>Tests.Samples()` and, if it exists,
    `<Union>DtoTests.Samples()`, plus a test for each new arm.
 

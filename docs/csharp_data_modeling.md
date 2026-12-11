@@ -13,6 +13,8 @@ The general coding guidelines in [AGENTS.md](../AGENTS.md) apply to all code, in
 | [Shape.cs](../libs/ExampleLib/Drawing/Shape.cs), [Drawable.cs](../libs/ExampleLib/Drawing/Drawable.cs) | Two domain unions sharing `Circle`; `Shape.Describe` matching over a union |
 | [ShapeDto.cs](../libs/ExampleLib/Drawing/ShapeDto.cs), [DrawableDto.cs](../libs/ExampleLib/Drawing/DrawableDto.cs) | Their DTO unions and mapping |
 | [JsonOptions.cs](../libs/CsDepot/JsonOptions.cs) | The shared serializer options |
+| [UnionBase.cs](../libs/FnUtil/UnionBase.cs) | The base class of every union: the value, null rejection and equality |
+| [UnionJsonConverter.cs](../libs/FnUtil/UnionJsonConverter.cs) | The JSON converter that reads and writes every DTO union |
 | [TaggedJson.cs](../libs/FnUtil/TaggedJson.cs), [OptionJsonConverter.cs](../libs/FnUtil/OptionJsonConverter.cs), [ResultJsonConverter.cs](../libs/FnUtil/ResultJsonConverter.cs) | How `Option<T>` and `Result<TSuccess, TError>` are serialized |
 | [UnionConventions.cs](../libs/CsDepot/UnionConventions.cs) | The union convention checks run by every assembly that defines unions |
 | [UnionRegistration.spec.cs](../libs/ExampleLib.Tests/UnionRegistration.spec.cs) | The per-assembly registration test |
@@ -84,7 +86,9 @@ A closed set of predefined instances (an enumeration-like type whose values carr
 
 ### 3.4 Domain types and unions
 
-Domain types **never** derive from or implement a union, and they do not know which unions wrap them. Because of that, one domain type can appear in any number of unions. `Circle` appears in both `Shape` and `Drawable`.
+A union holds domain types as its cases, and the domain types know nothing about the unions that hold them.
+Because of that, one domain type can be a case of any number of unions.
+`Circle` is a case of both `Shape` and `Drawable`, with no wrapper in either.
 
 A domain type **may** use a union as the type of a property, a parameter or a return value. For example, a `Port` can hold a `LinkAddress` union. The union stays a separate type that wraps other domain types through its cases. The domain type refers to the union only as a value it holds or passes, never as something it derives from or is a case of.
 
@@ -104,50 +108,116 @@ Create a DTO when a domain type first crosses a JSON boundary. A domain type tha
 
 ## 5. Unions
 
-A union is a closed set of cases. In C# it is an abstract record with a private constructor and nested sealed case records. This replaces TypeScript's `A | B | C`. A **domain union** (`Shape`) is a domain type; a **DTO union** (`ShapeDto`) is its wire format and mirrors it case for case.
+A union is a closed set of cases, written as a C# 15 class-based union.
+This replaces TypeScript's `A | B | C`.
+Each case is an existing type, and a value of a case type converts to the union implicitly:
 
-FnUtil's `Option<T>` and `Result<TSuccess, TError>` are library primitives, not examples of this section. Their cases are internal, created through `F.Some()`, `F.none`, `F.Success()` and `F.Error()`, and handled with `Match` and `Bind` rather than pattern matching. They share the DTO union wire format (section 6.4) but not the structure rules. Leave their structure as it is, and model domain unions on `Shape`.
+```csharp
+[Union]
+public sealed class Shape : UnionBase
+{
+    public Shape(Circle value) : base(value) { }
+    public Shape(Rect value) : base(value) { }
 
-### 5.1 Structure rules (both kinds)
 
-1. The union is an `abstract record class` with a **`private` parameterless constructor**. Only nested types can derive from it, so the compiler keeps the set of cases closed.
-2. Each case is a **nested, public, sealed, positional record** with **exactly one parameter**, named `Value`. Extra data belongs on the wrapped type.
-3. Cases are named **`{Concept}Case`**, where the concept is the wrapped type's name without any `Dto` suffix: `Shape.CircleCase(Circle Value)` and `ShapeDto.CircleCase(CircleDto Value)`.
-4. Cases are always referenced through the union (`Shape.CircleCase`), so inside a union, `Circle` always means the wrapped type and nothing is shadowed. Write `using` directives for namespaces only, never `using static` on a union.
-5. The parameter name is always `Value`, spelled out. It appears in the JSON, in generated TypeScript, and in `with` expressions, and `Value` is the conventional name for a wrapped payload.
+    public string Describe() => this switch {
+        Circle { Radius: double r } => $"Circle, radius {r}",
+        Rect { Width: double w, Height: double h } => $"{w} x {h} rectangle",
+    };
+}
+
+Shape shape = new Circle { Radius = 2 };
+```
+
+The `[Union]` attribute makes the compiler treat the class as a union,
+so it converts a case to the union and checks every `switch` for exhaustiveness.
+[UnionBase](../libs/FnUtil/UnionBase.cs) holds the value, rejects a null case, and supplies value equality and `ToString`,
+so a union declares only its constructors.
+C# 15 also has a `union Shape(Circle, Rect);` declaration, which makes a struct.
+We do not use it, because a struct can be `default`, which holds no case and which the compiler does not flag.
+A class is a reference type, so `null` and `default` are nullable-analysis warnings,
+and a built union always holds a case.
+
+A **domain union** (`Shape`) has domain types as its cases, and is a domain type itself.
+A **DTO union** (`ShapeDto`) has DTOs as its cases, and is the wire format of its domain union.
+It mirrors the domain union case for case.
+
+FnUtil's `Option<T>` and `Result<TSuccess, TError>` are library primitives, not examples of this section.
+They are `closed record class` hierarchies whose cases are internal,
+created through `F.Some()`, `F.none`, `F.Success()` and `F.Error()`,
+and handled with `Match` and `Bind` rather than pattern matching.
+`closed` makes the compiler check every `switch` over them, as it does for a union.
+They are not class-based unions because a union's cases must be public and would cost a second allocation per value
+([option_result_spike.md](../plans/2026_12_08-unions/option_result_spike.md)).
+They share the DTO union wire format (section 6.4) but not the rules below.
+Leave their structure as it is, and model unions on `Shape`.
+
+### 5.1 Rules (both kinds)
+
+1. Declare the union as `[Union] public sealed class Name : UnionBase`,
+   with one public constructor per case type, each taking the case as `value` and passing it to `base`.
+2. Every case type is a record with no public setters, as section 2 requires of every data type.
+   `UnionConventions` checks this (section 7.1).
+3. A case is identified only by its type.
+   Two cases that would carry the same payload type with different meanings need a record of their own each, so that their types differ.
+4. Read a union only by pattern matching on its case types.
+   Never read its `Value` property, which is an `object?`.
+5. A `switch` over a union lists every case, with no discard arm and no `null` arm.
+   The compiler reports CS8509 when a case is missing, and the build treats that as an error.
+6. A union is never null.
+   The nullable analysis flags `null`, `default` and `FirstOrDefault()` assigned to a union, so do not suppress that warning.
+   The compiler does not flag an unfilled slot, so never leave one:
+   no `new Shape[n]` that is not completely filled, no `Array.Resize` that adds slots, and no default `ImmutableArray` element.
+   A null union makes a `switch` over it throw `SwitchExpressionException`.
+   Collections built from existing values, such as `ImmutableArray<Shape>`, `params Shape[]` and collection expressions, never hold a null element and are fine.
+7. A union has no `with`.
+   To change a payload, change the record and convert it again (section 5.4).
+8. Two unions are equal when they are the same union type and their payloads are equal,
+   which is why every case type is a record.
+   `ToString` prints the payload.
 
 ### 5.2 Domain unions
 
-- Cases wrap domain types.
+- The cases are domain types, never DTOs.
 - A domain union carries no JSON attributes. Its DTO union carries them.
-- Behavior that spans the cases is a method on the union, written as a `switch` on `this` (see `Shape.Describe` in [Shape.cs](../libs/ExampleLib/Drawing/Shape.cs)). Matching rules are in section 5.4.
+- Behavior that spans the cases is a method on the union, written as a `switch` on `this` (see `Shape.Describe` in [Shape.cs](../libs/ExampleLib/Drawing/Shape.cs)).
+  Matching rules are in section 5.4.
 
 ### 5.3 DTO unions
 
 See [ShapeDto.cs](../libs/ExampleLib/Drawing/ShapeDto.cs).
 
-- The name is the domain union's name plus `Dto`. It has one case per domain union case, with the same case name, wrapping that case's DTO.
-- It carries the JSON attributes in section 6.1.
-- `<Union>DtoExt.FromDomain` and `ToDomain` map between the two unions, each a `switch` with one arm per case. `ToDomain` maps the payload with its own `ToDomain`, then wraps it: `circleDto.ToDomain().MapSuccess(Shape (Circle circle) => new Shape.CircleCase(circle))`. The explicit lambda return type widens the case to the union type.
+- The name is the domain union's name plus `Dto`.
+  It has one case per domain union case, and each case is the DTO of that domain type.
+- It carries `[JsonConverter(typeof(UnionJsonConverter))]`, and nothing else for JSON (section 6.1).
+- `<Union>DtoExt.FromDomain` and `ToDomain` map between the two unions, each a `switch` with one arm per case.
+  `ToDomain` maps the payload with its own `ToDomain`, then converts it to the domain union:
+  `circleDto.ToDomain().MapSuccess(Shape (Circle circle) => circle)`.
+  The explicit lambda return type makes the conversion to the union happen.
 
 ### 5.4 Construction, updating and matching
 
 ```csharp
-Shape shape = new Shape.CircleCase(new Circle { Radius = 2 });
+Shape shape = new Circle { Radius = 2 };
 
-// with works on a concrete case and replaces the whole payload
-Shape.CircleCase updated = circleCase with { Value = circleCase.Value with { Radius = 5 } };
+// A union has no with.  Change the payload, then convert it again.
+if (shape is Circle circle)
+{
+    Shape bigger = circle with { Radius = 5 };
+}
 ```
 
-Every `switch` over a union uses a positional pattern for the case and a property or type pattern for the payload, and ends with a discard arm that throws `UnreachableException` (in `System.Diagnostics`).
-
-That is the only discard arm allowed. List every case explicitly, each with its own arm. A fallback arm hides cases added later, and it will keep hiding them once C# 15's `closed` modifier makes the compiler check exhaustiveness. Migrating to `closed` then means deleting the `UnreachableException` arms.
-
-The compiler cannot check exhaustiveness over an abstract record, so adding a case does **not** break existing `switch` expressions. When you add a case, search for every `switch` on that union, and on its DTO union, and update it. Each such `switch` has a unit test that exercises every case (section 7).
+Every `switch` over a union has one arm per case type, written as a type pattern, a declaration pattern, or a property pattern on the case type.
+It has no discard arm.
+When a case is added to a union, the compiler flags every `switch` that does not handle it, so no search is needed.
+Each such `switch` has a unit test that exercises every case (section 7).
 
 ### 5.5 Ad hoc unions
 
-For an operation that returns a value or an error, use FnUtil's `Result<TSuccess, TError>`. For a value that may be absent, use `Option<T>`. Model any other combination as a union following this section. Write unions by hand rather than with union libraries such as OneOf or Dunet; C# 15's `union` keyword will replace them, and they would only need to be migrated away from.
+For an operation that returns a value or an error, use FnUtil's `Result<TSuccess, TError>`.
+For a value that may be absent, use `Option<T>`.
+Model any other combination as a `union`.
+Do not use union libraries such as OneOf or Dunet.
 
 ## 6. Serialization
 
@@ -155,18 +225,25 @@ Only DTOs and DTO unions are serialized. A domain type reaches JSON through its 
 
 ### 6.1 Wire format
 
-DTO unions are serialized as:
+DTO unions are serialized by `UnionJsonConverter`, which is attached to each one with `[JsonConverter(typeof(UnionJsonConverter))]` and needs no registration.
+The format is:
 
 ```json
 { "kind": "circle", "value": { "radius": 2 } }
 ```
 
-- The discriminator property is always `kind`: `[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]`.
-- Each case is registered with `[JsonDerivedType(typeof({Union}Dto.{Concept}Case), "{lowerCamelConcept}")]`.
-- The payload property is always `value`.
-- The `kind` string is the **lowerCamelCase concept name** (`CircleDto` -> `"circle"`), and it is **identical in every union** that contains that concept.
-- TypeScript types are **generated from the DTO definitions**, never written by hand. The generated form of a DTO union is `{ kind: "circle"; value: CircleDto }`.
-- Flat (internally tagged) payloads such as `{"kind":"circle","radius":2}` need a custom converter. They are used only when an external contract demands them, and each such union is documented as an exception.
+- The discriminator property is always `kind`, and the payload property is always `value`.
+- The `kind` string is the **lowerCamelCase name of the case type without its `Dto` suffix** (`CircleDto` -> `"circle"`).
+  It comes from the type's name, so it is **identical in every union** that has that case.
+- `kind` may appear in any position.
+- Reading rejects a JSON null, a missing or non-string `kind`, an unknown `kind`, a duplicated `kind` or `value`, and a missing or null `value`.
+  Writing rejects a null union.
+- TypeScript types are **generated from the DTO definitions**, never written by hand.
+  The generated form of a DTO union is `{ kind: "circle"; value: CircleDto }`.
+- Flat (internally tagged) payloads such as `{"kind":"circle","radius":2}` need a custom converter.
+  They are used only when an external contract demands them, and each such union is documented as an exception.
+- Two cases of one union must not produce the same `kind`.
+  `UnionJsonConverter` throws when it is created for such a union.
 
 ### 6.2 Shared serializer options
 
@@ -174,15 +251,17 @@ All serialization uses `CsDepot.JsonOptions.Default` ([JsonOptions.cs](../libs/C
 
 ### 6.3 Serialize against the union type
 
-Serialize and deserialize using the DTO union type, not a case type, so the `kind` discriminator is written and read:
+Serialize and deserialize using the DTO union type, so that the `kind` discriminator is written and read:
 
 ```csharp
 string json = JsonSerializer.Serialize<ShapeDto>(ShapeDtoExt.FromDomain(shape), JsonOptions.Default);
 Option<ShapeDto> dto = JsonSerializer.Deserialize<ShapeDto>(json, JsonOptions.Default).ToOption();
 ```
 
-- An unknown `kind` throws `NotSupportedException`. For a closed union, failing loudly is the intended behavior.
-- Native AOT or trimmed apps need a `JsonSerializerContext` with `[JsonSerializable(typeof(ShapeDto))]` for each DTO union. The attributes in this guide work unchanged with it.
+- Malformed JSON throws `JsonException`, including an unknown `kind`.
+  For a closed union, failing loudly is the intended behavior.
+- `UnionJsonConverter` finds a union's cases by reflection over its constructors.
+  Native AOT and trimmed apps are not covered by the repo's tests, so check them before relying on this there.
 
 ### 6.4 Optional values and results
 
@@ -220,22 +299,27 @@ These tests are **mandatory**. Name tests `Method_WhenCondition_ExpectedResult`,
 
 ### 7.1 Registration test (one per assembly that defines unions)
 
-`[JsonDerivedType]` is only metadata: the compiler does not check it against the nested cases. A case added without a registration compiles cleanly and fails in production with a `NotSupportedException` the first time it is serialized. This test moves that failure to `dotnet test`.
+Every assembly that defines one or more unions has a `UnionRegistrationTests` class in its test project.
+Copy [UnionRegistration.spec.cs](../libs/ExampleLib.Tests/UnionRegistration.spec.cs) and set `_targetAssembly` to any type from the assembly under test.
+Add it in the same change that gives an assembly its first union.
 
-Every assembly that defines one or more unions has a `UnionRegistrationTests` class in its test project. Copy [UnionRegistration.spec.cs](../libs/ExampleLib.Tests/UnionRegistration.spec.cs) and set `_targetAssembly` to any type from the assembly under test. Add it in the same change that gives an assembly its first union.
+The test calls [UnionConventions](../libs/CsDepot/UnionConventions.cs).
+It finds each union class by its `IUnion` interface.
+A union whose name ends in `Dto` is checked as a DTO union, and any other union as a domain union.
+It reports:
 
-The test calls [UnionConventions](../libs/CsDepot/UnionConventions.cs). It finds unions by structure (a top-level abstract class with nested types derived from it), not by attribute, so a DTO union missing `[JsonPolymorphic]` is still found. A union whose name ends in `Dto` is checked as a DTO union; any other union is checked as a domain union. It reports:
-
-- for every union: a parameterless constructor that is not private, and a case that is not public and sealed, has a property other than a single `Value`, or is not named `{Concept}Case`
-- for a domain union: any JSON attribute, and a case that wraps a DTO
-- for a DTO union: a missing `[JsonPolymorphic]` or a discriminator other than `kind`; a case with no `[JsonDerivedType]` (the common mistake), or a registration for a type that is not a nested case; missing or duplicate `kind` strings; a `kind` that does not match the concept; and a case that wraps something other than a DTO
+- for every union: a class that is not `sealed`, has no `[Union]` attribute or does not derive from `UnionBase`;
+  a case type that is not a record, a public property whose setter is not `init`-only, and a public field that is not `readonly`
+- for a domain union: a JSON attribute, and a case type that is a DTO
+- for a DTO union: a missing `[JsonConverter(typeof(UnionJsonConverter))]`, and a case type that is not a DTO
 
 Limits:
 
 - The checks cover only the assembly passed in. Each assembly with unions needs its own test.
-- They check registration and structure, not behavior, and not that a DTO union mirrors its domain union. The mapping test in section 7.5 covers that.
-- Because unions are found by structure, an abstract record with nested derived records is treated as a union. Reserve that shape for unions.
-- CI must run `dotnet test` and block merges on failure. The tests protect nothing if they are not run.
+- They check structure, not behavior, and not that a DTO union mirrors its domain union.
+  The mapping test in section 7.5 covers that.
+- CI must run `dotnet test` and block merges on failure.
+  The tests protect nothing if they are not run.
 
 ### 7.2 Domain types
 
@@ -266,7 +350,8 @@ See [ShapeDto.spec.cs](../libs/ExampleLib.Tests/Drawing/ShapeDto.spec.cs). All s
 - A `Samples()` member with one instance of every case, and a round-trip test over it.
 - A test that a case is written as `kind` and `value`.
 - A malformed-input test for a missing `value`, a null `value`, and an unknown `kind`.
-- A mapping round-trip test (domain -> DTO -> JSON -> DTO -> domain) driven by the **domain** union's `Samples()`. A domain case with no matching DTO case or mapping arm then fails here with `UnreachableException`.
+- A mapping round-trip test (domain -> DTO -> JSON -> DTO -> domain) driven by the **domain** union's `Samples()`.
+  A domain case with no matching DTO case fails to compile in the mapper's `switch`, and this test checks that the values survive.
 
 ## 8. Checklists
 
@@ -284,16 +369,22 @@ See [ShapeDto.spec.cs](../libs/ExampleLib.Tests/Drawing/ShapeDto.spec.cs). All s
 
 ### Adding a union
 
-1. Create the domain union: `public abstract record class {Name}` with a `private {Name}() { }` constructor and one nested `public sealed record class {Concept}Case({Concept} Value) : {Name};` per case.
-2. Put behavior that spans the cases on the union (section 5.2).
-3. If it is serialized, create `{Name}Dto` with `[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]`, one `{Concept}Case({Concept}Dto Value)` per case, and one `[JsonDerivedType(typeof({Name}Dto.{Concept}Case), "{lowerCamelConcept}")]` per case. Add `{Name}DtoExt` with `FromDomain` and `ToDomain`.
+1. Create the domain union: `[Union] public sealed class {Name} : UnionBase`,
+   with one public constructor per case type.
+   Every case type is a record with no public setters.
+2. Put behavior that spans the cases in the union's body (section 5.2).
+3. If it is serialized, create `{Name}Dto` with `[JsonConverter(typeof(UnionJsonConverter))]` and the DTO of each case type.
+   Add `{Name}DtoExt` with `FromDomain` and `ToDomain`.
 4. Confirm the assembly's test project has `UnionRegistrationTests` (section 7.1); add it if this is the assembly's first union.
 5. Add spec files for the domain union (section 7.3) and the DTO union (section 7.5).
 
 ### Adding a case to an existing union
 
-1. Add the nested `{Concept}Case` record to the domain union.
-2. If the union has a DTO union, add the matching case there, and its `[JsonDerivedType]` entry, reusing the existing `kind` string for that concept.
-3. Search for every `switch` on both unions (normally the union's methods and `{Name}DtoExt`) and add an arm, including both mapping arms. The compiler will not flag the missing arms.
+1. Add a constructor for the case type to the domain union.
+2. If the union has a DTO union, add the DTO of that type to it.
+   The `kind` follows from the type's name.
+3. Build.
+   The compiler flags every `switch` on both unions that lacks an arm (CS8509), including the mapping arms in `{Name}DtoExt`.
+   Add an explicit arm to each.
 4. Add a sample to both unions' `Samples()`, and a test for each new `switch` arm.
-5. Run `dotnet test`. `UnionRegistrationTests` fails if the registration in step 2 was forgotten, and the mapping round-trip test fails if a mapping arm was.
+5. Run `dotnet test`.

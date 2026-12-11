@@ -1,4 +1,4 @@
-using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace FnUtil.Tests;
 
@@ -86,16 +86,24 @@ public class ErrorResultTests
 public class ResultTests
 {
 
-    // Keeps the set of cases closed: other assemblies cannot derive from Result.
+    // Keeps the set of cases closed: only types in FnUtil can derive from Result, and
+    // the compiler checks that a switch over a Result handles every case.
     [Fact]
-    public void Constructor_IsAccessibleOnlyToDerivedTypesInFnUtil()
+    public void Result_IsAClosedType()
     {
-        bool isPrivateProtected = typeof(Result<int, string>)
-            .GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic, Type.EmptyTypes)
-            .ToOption()
-            .Exists((constructor) => constructor.IsFamilyAndAssembly);
+        Assert.True(typeof(Result<int, string>).IsDefined(typeof(IsClosedTypeAttribute), inherit: false));
+    }
 
-        Assert.True(isPrivateProtected);
+
+    [Fact]
+    public void Equals_WhenSuccessAndErrorCarryTheSameValue_IsFalse()
+    {
+        Result<string, string> success = Success("a");
+        Result<string, string> error = Error("a");
+
+        Assert.NotEqual(success, error);
+        Assert.True(success.IsSuccess);
+        Assert.True(error.IsError);
     }
 
 

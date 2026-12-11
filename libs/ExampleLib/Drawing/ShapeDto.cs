@@ -2,7 +2,7 @@
 // At least a portion of the code below was created using AI tool Claude Code.
 //
 
-using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
 using FnUtil;
 
@@ -11,36 +11,23 @@ namespace ExampleLib.Drawing;
 
 //
 // A DTO union: the JSON shape of the Shape domain union.  It mirrors Shape case
-// for case.  Each case wraps the DTO of the domain type that the matching Shape
-// case wraps, and is registered with a "kind" that is the lowerCamelCase name of
-// that concept, without the Dto suffix ("circle", not "circleDto").
+// for case, and each case is the DTO of the domain type that the matching Shape
+// case holds.  UnionJsonConverter writes the "kind" of each case, which is the
+// lowerCamelCase name of its type without the Dto suffix ("circle", not
+// "circleDto").
 //
-[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
-[JsonDerivedType(typeof(ShapeDto.CircleCase), "circle")]
-[JsonDerivedType(typeof(ShapeDto.RectCase), "rect")]
-public abstract record class ShapeDto
+[JsonConverter(typeof(UnionJsonConverter))]
+[Union]
+public sealed class ShapeDto : UnionBase
 {
-    //------------------------------------------------------------------------------
-    // Constructors
-    //------------------------------------------------------------------------------
-
-    private ShapeDto() { }
-
-    //------------------------------------------------------------------------------
-    // Nested types
-    //------------------------------------------------------------------------------
-
-    public sealed record class CircleCase(CircleDto Value) : ShapeDto;
-
-
-    public sealed record class RectCase(RectDto Value) : ShapeDto;
+    public ShapeDto(CircleDto value) : base(value) { }
+    public ShapeDto(RectDto value) : base(value) { }
 }
 
 
 //
-// Mapping between the DTO union and the domain union.  The compiler does not
-// check that either switch covers every case, so each ends with an arm that
-// throws UnreachableException.
+// Mapping between the DTO union and the domain union.  The compiler checks that
+// both switches cover every case.
 //
 public static class ShapeDtoExt
 {
@@ -48,10 +35,12 @@ public static class ShapeDtoExt
     // Static methods
     //------------------------------------------------------------------------------
 
-    public static ShapeDto FromDomain(Shape shape) => shape switch {
-        Shape.CircleCase(Circle circle) => new ShapeDto.CircleCase(CircleDtoExt.FromDomain(circle)),
-        Shape.RectCase(Rect rect) => new ShapeDto.RectCase(RectDtoExt.FromDomain(rect)),
-        _ => throw new UnreachableException()
+    public static ShapeDto
+    FromDomain(
+        Shape shape
+    ) => shape switch {
+        Circle circle => CircleDtoExt.FromDomain(circle),
+        Rect rect => RectDtoExt.FromDomain(rect),
     };
 
 
@@ -60,10 +49,7 @@ public static class ShapeDtoExt
         this ShapeDto dto
     ) =>
         dto switch {
-            ShapeDto.CircleCase(CircleDto circleDto) =>
-                circleDto.ToDomain().MapSuccess(Shape (Circle circle) => new Shape.CircleCase(circle)),
-            ShapeDto.RectCase(RectDto rectDto) =>
-                rectDto.ToDomain().MapSuccess(Shape (Rect rect) => new Shape.RectCase(rect)),
-            _ => throw new UnreachableException()
+            CircleDto circleDto => circleDto.ToDomain().MapSuccess(Shape (Circle circle) => circle),
+            RectDto rectDto => rectDto.ToDomain().MapSuccess(Shape (Rect rect) => rect),
         };
 }

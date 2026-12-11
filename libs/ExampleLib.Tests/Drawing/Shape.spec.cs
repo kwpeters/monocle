@@ -18,8 +18,8 @@ public class ShapeTests
     public static TheoryData<Shape>
     Samples() =>
         new(
-            new Shape.CircleCase(new Circle { Radius = 2 }),
-            new Shape.RectCase(new Rect { Width = 3, Height = 4 })
+            new Circle { Radius = 2 },
+            new Rect { Width = 3, Height = 4 }
         );
 
     //------------------------------------------------------------------------------
@@ -35,7 +35,7 @@ public class ShapeTests
     [Fact]
     public void Describe_WhenGivenCircle_DescribesRadius()
     {
-        Shape shape = new Shape.CircleCase(new Circle { Radius = 2 });
+        Shape shape = new Circle { Radius = 2 };
 
         Assert.Equal("Circle, radius 2", shape.Describe());
     }
@@ -44,7 +44,7 @@ public class ShapeTests
     [Fact]
     public void Describe_WhenGivenRect_DescribesDimensions()
     {
-        Shape shape = new Shape.RectCase(new Rect { Width = 3, Height = 4 });
+        Shape shape = new Rect { Width = 3, Height = 4 };
 
         Assert.Equal("3 x 4 rectangle", shape.Describe());
     }

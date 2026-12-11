@@ -15,7 +15,7 @@ public static class DrawableTests
     public static TheoryData<Drawable>
     Samples() =>
         new(
-            new Drawable.CircleCase(new Circle { Radius = 2 }),
-            new Drawable.LabelCase(new Label { Content = "Hello" })
+            new Circle { Radius = 2 },
+            new Label { Content = "Hello" }
         );
 }

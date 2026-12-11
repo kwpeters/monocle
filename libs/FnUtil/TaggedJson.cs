@@ -138,4 +138,48 @@ internal static class TaggedJson
         JsonSerializer.Serialize(writer, value, options);
         writer.WriteEndObject();
     }
+
+
+    /// <summary>
+    /// Like <see cref="ReadValue{T}"/>, for a value type that is known only at run
+    /// time, such as the case type of a union.
+    /// </summary>
+    public static object
+    ReadValue(
+        JsonElement tagged,
+        Type valueType,
+        Type typeToConvert,
+        JsonSerializerOptions options
+    )
+    {
+        if (!tagged.TryGetProperty(ValueProperty, out JsonElement valueElement))
+        {
+            throw new JsonException($"A JSON {typeToConvert} has no \"{ValueProperty}\" property.");
+        }
+
+        return valueElement.Deserialize(valueType, options) ??
+            throw new JsonException(
+                $"The \"{ValueProperty}\" of a JSON {typeToConvert} must not be null.");
+    }
+
+
+    /// <summary>
+    /// Like <c>WriteCase&lt;T&gt;</c>, for a value whose type is known only at run
+    /// time.  The value is serialized as <paramref name="valueType"/>.
+    /// </summary>
+    public static void
+    WriteCase(
+        Utf8JsonWriter writer,
+        string kind,
+        object value,
+        Type valueType,
+        JsonSerializerOptions options
+    )
+    {
+        writer.WriteStartObject();
+        writer.WriteString(KindProperty, kind);
+        writer.WritePropertyName(ValueProperty);
+        JsonSerializer.Serialize(writer, value, valueType, options);
+        writer.WriteEndObject();
+    }
 }

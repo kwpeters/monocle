@@ -41,8 +41,6 @@ public static class OptionExt
                     break;
                 case None<T>:
                     return none;
-                default:
-                    throw new ArgumentException("Option must be None or Some.");
             }
         }
 
@@ -266,7 +264,6 @@ public static class OptionExt
         Option<TOut> result = input switch {
             Some<T> some => await fn(some.Value).ConfigureAwait(false),
             None<T> => none,
-            _ => throw new ArgumentException("Option must be None or Some.")
         };
         return result;
     }
@@ -537,7 +534,6 @@ public static class OptionExt
         T result = opt switch {
             Some<T> some => some.Value,
             None<T> => await defaultValueFn().ConfigureAwait(false),
-            _ => throw new ArgumentException("Option must be None or Some.")
         };
         return result;
     }
@@ -850,18 +846,11 @@ public static class OptionExt
     )
     {
         Option<T> input = await taskInput.ConfigureAwait(false);
-        switch (input)
-        {
-            case Some<T> some:
-            {
-                Option<TFn> gateRes = await gateFn(some.Value).ConfigureAwait(false);
-                return gateRes.Map((_) => some.Value);
-            }
-            case None<T>:
-                return none;
-            default:
-                throw new ArgumentException("Option must be None or Some.");
-        }
+        Option<T> result = input switch {
+            Some<T> some => (await gateFn(some.Value).ConfigureAwait(false)).Map((_) => some.Value),
+            None<T> => none,
+        };
+        return result;
     }
 
 
@@ -960,7 +949,6 @@ public static class OptionExt
         Option<TMapped> result = input switch {
             Some<T> some => Some(await mapFn(some.Value).ConfigureAwait(false)),
             None<T> => none,
-            _ => throw new ArgumentException("Option must be None or Some.")
         };
         return result;
     }
@@ -992,7 +980,6 @@ public static class OptionExt
         opt switch {
             Some<T> some => someFn(some.Value),
             None<T> => noneFn(),
-            _ => throw new ArgumentException("Option must be None or Some.")
         };
 
     /// <summary>
@@ -1099,7 +1086,6 @@ public static class OptionExt
         TResult result = opt switch {
             Some<T> some => await someFn(some.Value).ConfigureAwait(false),
             None<T> => await noneFn().ConfigureAwait(false),
-            _ => throw new ArgumentException("Option must be None or Some.")
         };
         return result;
     }
@@ -1125,8 +1111,6 @@ public static class OptionExt
             case None<T>:
                 await noneFn().ConfigureAwait(false);
                 break;
-            default:
-                throw new ArgumentException("Option must be None or Some.");
         }
     }
 

@@ -2,7 +2,7 @@
 // At least a portion of the code below was created using AI tool Claude Code.
 //
 
-using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
 using FnUtil;
 
@@ -10,28 +10,15 @@ namespace ExampleLib.Drawing;
 
 
 //
-// The JSON shape of the Drawable domain union.  CircleDto is registered with
-// the same "circle" kind here as in ShapeDto.
+// The JSON shape of the Drawable domain union.  CircleDto has the same "circle"
+// kind here as in ShapeDto, because the kind comes from the case type's name.
 //
-[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
-[JsonDerivedType(typeof(DrawableDto.CircleCase), "circle")]
-[JsonDerivedType(typeof(DrawableDto.LabelCase), "label")]
-public abstract record class DrawableDto
+[JsonConverter(typeof(UnionJsonConverter))]
+[Union]
+public sealed class DrawableDto : UnionBase
 {
-    //------------------------------------------------------------------------------
-    // Constructors
-    //------------------------------------------------------------------------------
-
-    private DrawableDto() { }
-
-    //------------------------------------------------------------------------------
-    // Nested types
-    //------------------------------------------------------------------------------
-
-    public sealed record class CircleCase(CircleDto Value) : DrawableDto;
-
-
-    public sealed record class LabelCase(LabelDto Value) : DrawableDto;
+    public DrawableDto(CircleDto value) : base(value) { }
+    public DrawableDto(LabelDto value) : base(value) { }
 }
 
 
@@ -46,9 +33,8 @@ public static class DrawableDtoExt
         Drawable drawable
     ) =>
         drawable switch {
-            Drawable.CircleCase(Circle circle) => new DrawableDto.CircleCase(CircleDtoExt.FromDomain(circle)),
-            Drawable.LabelCase(Label label) => new DrawableDto.LabelCase(LabelDtoExt.FromDomain(label)),
-            _ => throw new UnreachableException()
+            Circle circle => CircleDtoExt.FromDomain(circle),
+            Label label => LabelDtoExt.FromDomain(label),
         };
 
 
@@ -57,10 +43,7 @@ public static class DrawableDtoExt
         this DrawableDto dto
     ) =>
         dto switch {
-            DrawableDto.CircleCase(CircleDto circleDto) =>
-                circleDto.ToDomain().MapSuccess(Drawable (Circle circle) => new Drawable.CircleCase(circle)),
-            DrawableDto.LabelCase(LabelDto labelDto) =>
-                labelDto.ToDomain().MapSuccess(Drawable (Label label) => new Drawable.LabelCase(label)),
-            _ => throw new UnreachableException()
+            CircleDto circleDto => circleDto.ToDomain().MapSuccess(Drawable (Circle circle) => circle),
+            LabelDto labelDto => labelDto.ToDomain().MapSuccess(Drawable (Label label) => label),
         };
 }

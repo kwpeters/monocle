@@ -19,8 +19,8 @@ public class DrawableDtoTests
     public static TheoryData<DrawableDto>
     Samples() =>
         new(
-            new DrawableDto.CircleCase(new CircleDto { Radius = 2 }),
-            new DrawableDto.LabelCase(new LabelDto { Content = "Hello" })
+            new CircleDto { Radius = 2 },
+            new LabelDto { Content = "Hello" }
         );
 
     //------------------------------------------------------------------------------
@@ -49,8 +49,8 @@ public class DrawableDtoTests
     {
         CircleDto circle = new() { Radius = 2 };
 
-        string drawableJson = JsonSerializer.Serialize<DrawableDto>(new DrawableDto.CircleCase(circle), JsonOptions.Default);
-        string shapeJson = JsonSerializer.Serialize<ShapeDto>(new ShapeDto.CircleCase(circle), JsonOptions.Default);
+        string drawableJson = JsonSerializer.Serialize<DrawableDto>(circle, JsonOptions.Default);
+        string shapeJson = JsonSerializer.Serialize<ShapeDto>(circle, JsonOptions.Default);
 
         Assert.Equal(shapeJson, drawableJson);
     }
@@ -71,8 +71,7 @@ public class DrawableDtoTests
     // ══════════════════════════════════════════════════════════════════════
     //
 
-    // Driven by the domain union's samples, so a Drawable case with no matching
-    // mapping arm fails here with UnreachableException.
+    // Driven by the domain union's samples, so every Drawable case is mapped both ways.
     [Theory]
     [MemberData(nameof(DrawableTests.Samples), MemberType = typeof(DrawableTests))]
     public void FromDomain_WhenSerializedAndMappedBack_RoundTrips(Drawable drawable)

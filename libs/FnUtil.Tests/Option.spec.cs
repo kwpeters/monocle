@@ -1,4 +1,4 @@
-using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace FnUtil.Tests;
 
@@ -63,16 +63,24 @@ public class OptionTests
     }
 
 
-    // Keeps the set of cases closed: other assemblies cannot derive from Option.
+    // Keeps the set of cases closed: only types in FnUtil can derive from Option, and
+    // the compiler checks that a switch over an Option handles every case.
     [Fact]
-    public void Constructor_IsAccessibleOnlyToDerivedTypesInFnUtil()
+    public void Option_IsAClosedType()
     {
-        bool isPrivateProtected = typeof(Option<int>)
-            .GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic, Type.EmptyTypes)
-            .ToOption()
-            .Exists((constructor) => constructor.IsFamilyAndAssembly);
+        Assert.True(typeof(Option<int>).IsDefined(typeof(IsClosedTypeAttribute), inherit: false));
+    }
 
-        Assert.True(isPrivateProtected);
+
+    [Fact]
+    public void Equals_WhenSomeNoneIsComparedWithNone_IsFalse()
+    {
+        Option<Option<int>> someNone = Some(NoneE<int>());
+        Option<Option<int>> noneOfNone = NoneE<Option<int>>();
+
+        Assert.NotEqual(someNone, noneOfNone);
+        Assert.True(someNone.IsSome);
+        Assert.True(noneOfNone.IsNone);
     }
 
 

@@ -4,12 +4,16 @@ namespace FnUtil;
 
 
 /// <summary>
-/// A result that could either succeed and yield a value or fail with an error
+/// A result that could either succeed and yield a value or fail with an error.
+///
+/// The type is closed: only SuccessResult and ErrorResult, which are declared in
+/// this assembly, derive from it, so the compiler checks that a switch over a
+/// Result handles both.
 /// </summary>
 /// <typeparam name="TSuccess">The type of successful values</typeparam>
 /// <typeparam name="TError">The type of error values</typeparam>
 [JsonConverter(typeof(ResultJsonConverterFactory))]
-public abstract record class Result<TSuccess, TError>
+public closed record class Result<TSuccess, TError>
 {
     //------------------------------------------------------------------------------
     // Static methods
@@ -23,14 +27,6 @@ public abstract record class Result<TSuccess, TError>
     public static implicit operator Result<TSuccess, TError>(ResultErrorType<TError> e) =>
         new ErrorResult<TSuccess, TError>(e.Error);
 #pragma warning restore CA2225
-
-    //------------------------------------------------------------------------------
-    // Constructors
-    //------------------------------------------------------------------------------
-
-    // Only SuccessResult and ErrorResult, which are declared in this assembly, may
-    // derive from Result.  The rest of FnUtil relies on those being the only cases.
-    private protected Result() { }
 
     //------------------------------------------------------------------------------
     // Properties

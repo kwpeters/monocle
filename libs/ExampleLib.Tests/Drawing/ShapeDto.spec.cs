@@ -19,8 +19,8 @@ public class ShapeDtoTests
     public static TheoryData<ShapeDto>
     Samples() =>
         new(
-            new ShapeDto.CircleCase(new CircleDto { Radius = 2 }),
-            new ShapeDto.RectCase(new RectDto { Width = 3, Height = 4 })
+            new CircleDto { Radius = 2 },
+            new RectDto { Width = 3, Height = 4 }
         );
 
     //------------------------------------------------------------------------------
@@ -47,7 +47,7 @@ public class ShapeDtoTests
     [Fact]
     public void Serialize_WhenGivenCase_WritesKindAndValue()
     {
-        ShapeDto dto = new ShapeDto.CircleCase(new CircleDto { Radius = 2 });
+        ShapeDto dto = new CircleDto { Radius = 2 };
 
         string json = JsonSerializer.Serialize<ShapeDto>(dto, JsonOptions.Default);
 
@@ -71,7 +71,7 @@ public class ShapeDtoTests
         Option<ShapeDto> dto = JsonSerializer.Deserialize<ShapeDto>(
             """{"value":{"radius":2},"kind":"circle"}""", JsonOptions.Default).ToOption();
 
-        Assert.Equal(Some<ShapeDto>(new ShapeDto.CircleCase(new CircleDto { Radius = 2 })), dto);
+        Assert.Equal(Some<ShapeDto>(new CircleDto { Radius = 2 }), dto);
     }
 
     //
@@ -80,8 +80,7 @@ public class ShapeDtoTests
     // ══════════════════════════════════════════════════════════════════════
     //
 
-    // Driven by the domain union's samples, so a Shape case with no matching
-    // mapping arm fails here with UnreachableException.
+    // Driven by the domain union's samples, so every Shape case is mapped both ways.
     [Theory]
     [MemberData(nameof(ShapeTests.Samples), MemberType = typeof(ShapeTests))]
     public void FromDomain_WhenSerializedAndMappedBack_RoundTrips(Shape shape)
@@ -96,21 +95,21 @@ public class ShapeDtoTests
     [Fact]
     public void FromDomain_WhenGivenCircle_MapsToCircleCase()
     {
-        Shape shape = new Shape.CircleCase(new Circle { Radius = 2 });
+        Shape shape = new Circle { Radius = 2 };
 
         ShapeDto dto = ShapeDtoExt.FromDomain(shape);
 
-        Assert.Equal(new ShapeDto.CircleCase(new CircleDto { Radius = 2 }), dto);
+        Assert.Equal<ShapeDto>(new CircleDto { Radius = 2 }, dto);
     }
 
 
     [Fact]
     public void ToDomain_WhenGivenRectCase_MapsToRectCase()
     {
-        ShapeDto dto = new ShapeDto.RectCase(new RectDto { Width = 3, Height = 4 });
+        ShapeDto dto = new RectDto { Width = 3, Height = 4 };
 
         Result<Shape, string> shape = dto.ToDomain();
 
-        Assert.Equal(new Shape.RectCase(new Rect { Width = 3, Height = 4 }), shape.GetValue());
+        Assert.Equal<Shape>(new Rect { Width = 3, Height = 4 }, shape.GetValue());
     }
 }

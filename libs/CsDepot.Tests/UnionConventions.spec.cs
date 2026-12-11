@@ -16,9 +16,11 @@ public class UnionConventionsTests
     [Fact]
     public void FindUnions_WhenAssemblyHasTopLevelUnions_ReturnsDomainAndDtoUnions()
     {
-        IReadOnlyList<Type> unions = UnionConventions.FindUnions(typeof(ValidUnion).Assembly);
+        IReadOnlyList<Type> unions = UnionConventions.FindUnions(typeof(ValidShape).Assembly);
 
-        Assert.Equal([typeof(ValidUnion), typeof(ValidUnionDto)], unions.OrderBy((union) => union.Name));
+        Assert.Equal(
+            [typeof(ValidShape), typeof(ValidShapeDto)],
+            unions.OrderBy((union) => union.Name));
     }
 
     //
@@ -30,7 +32,7 @@ public class UnionConventionsTests
     [Fact]
     public void FindAllViolations_WhenAllUnionsFollowConventions_ReturnsEmpty()
     {
-        IReadOnlyList<string> violations = UnionConventions.FindAllViolations(typeof(ValidUnion).Assembly);
+        IReadOnlyList<string> violations = UnionConventions.FindAllViolations(typeof(ValidShape).Assembly);
 
         Assert.Empty(violations);
     }
@@ -42,8 +44,8 @@ public class UnionConventionsTests
     //
 
     [Theory]
-    [InlineData(typeof(ValidUnion))]
-    [InlineData(typeof(ValidUnionDto))]
+    [InlineData(typeof(ValidShape))]
+    [InlineData(typeof(ValidShapeDto))]
     public void FindViolations_WhenUnionFollowsConventions_ReturnsEmpty(Type union)
     {
         IReadOnlyList<string> violations = UnionConventions.FindViolations(union);
@@ -54,19 +56,19 @@ public class UnionConventionsTests
 
     [Theory]
     // Domain unions
-    [InlineData(typeof(BadUnions.DomainWithJson), "DomainWithJson is a domain union and must not have JSON attributes. Serialize it through a DTO union named DomainWithJsonDto.")]
-    [InlineData(typeof(BadUnions.DomainWithDtoPayload), "DomainWithDtoPayload.CircleCase wraps CircleDto, which is a DTO. A domain union's cases wrap domain types.")]
-    [InlineData(typeof(BadUnions.ProtectedConstructor), "ProtectedConstructor must have a private parameterless constructor.")]
-    [InlineData(typeof(BadUnions.ExtraProperty), "ExtraProperty.CircleCase must have exactly one property, named Value.")]
-    [InlineData(typeof(BadUnions.MisnamedCase), "MisnamedCase.RoundCase must be named CircleCase.")]
+    [InlineData(typeof(BadUnionClasses.DomainWithConverter), "DomainWithConverter is a domain union and must not have JSON attributes. Serialize it through a DTO union named DomainWithConverterDto.")]
+    [InlineData(typeof(BadUnionClasses.DomainWithDtoCase), "DomainWithDtoCase has the case SquareDto, which is a DTO. A domain union's cases are domain types.")]
+    // Cases that are not records with no public setters
+    [InlineData(typeof(BadUnionClasses.NonRecordCase), "NonRecordCase has the case NonRecordCaseType, which is not a record.")]
+    [InlineData(typeof(BadUnionClasses.SetterCase), "SetterCase has the case SetterCaseType, whose property N has a setter that is not init-only.")]
+    [InlineData(typeof(BadUnionClasses.FieldCase), "FieldCase has the case FieldCaseType, whose field N is public and not read-only.")]
+    // Declarations
+    [InlineData(typeof(BadUnionClasses.Unsealed), "Unsealed must be sealed.")]
+    [InlineData(typeof(BadUnionClasses.MissingUnionMarker), "MissingUnionMarker must have the [Union] attribute.")]
+    [InlineData(typeof(BadUnionClasses.NotUnionBase), "NotUnionBase must derive from UnionBase.")]
     // DTO unions
-    [InlineData(typeof(BadUnions.MissingPolymorphicDto), "MissingPolymorphicDto has no [JsonPolymorphic] attribute.")]
-    [InlineData(typeof(BadUnions.WrongDiscriminatorDto), "WrongDiscriminatorDto must use \"kind\" as its type discriminator property.")]
-    [InlineData(typeof(BadUnions.UnregisteredCaseDto), "UnregisteredCaseDto.SquareCase has no [JsonDerivedType] registration.")]
-    [InlineData(typeof(BadUnions.StaleRegistrationDto), "StaleRegistrationDto registers SquareCase, which is not one of its nested cases.")]
-    [InlineData(typeof(BadUnions.DomainPayloadDto), "DomainPayloadDto.CircleCase wraps Circle, which is not a DTO. A DTO union's cases wrap DTOs.")]
-    [InlineData(typeof(BadUnions.MisnamedCaseDto), "MisnamedCaseDto.CircleDtoCase must be named CircleCase.")]
-    [InlineData(typeof(BadUnions.WrongKindDto), "WrongKindDto.CircleCase must be registered with the kind \"circle\", not \"round\".")]
+    [InlineData(typeof(BadUnionClasses.NoConverterDto), "NoConverterDto must have [JsonConverter(typeof(UnionJsonConverter))].")]
+    [InlineData(typeof(BadUnionClasses.DomainCaseDto), "DomainCaseDto has the case Circle, which is not a DTO. A DTO union's cases are DTOs.")]
     public void
     FindViolations_WhenUnionBreaksOneConvention_ReturnsOnlyThatViolation(
         Type union,
@@ -80,10 +82,14 @@ public class UnionConventionsTests
 
 
     [Fact]
-    public void FindViolations_WhenKindIsRegisteredTwice_ReportsTheDuplicate()
+    public void FindViolations_WhenCaseIsAMutableClass_ReportsBothProblems()
     {
-        IReadOnlyList<string> violations = UnionConventions.FindViolations(typeof(BadUnions.DuplicateKindDto));
+        IReadOnlyList<string> violations = UnionConventions.FindViolations(typeof(BadUnionClasses.MutableClassCase));
 
-        Assert.Contains("DuplicateKindDto registers the kind \"circle\" more than once.", violations);
+        Assert.Contains("MutableClassCase has the case MutableClassCaseType, which is not a record.", violations);
+        Assert.Contains(
+            "MutableClassCase has the case MutableClassCaseType, whose property N has a setter that is not init-only.",
+            violations);
     }
+
 }

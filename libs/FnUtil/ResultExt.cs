@@ -76,8 +76,6 @@ public static class ResultExt
                     break;
                 case ErrorResult<TSuccess, TError>(var e):
                     return Error(e);
-                default:
-                    throw new ArgumentException("Result must be SuccessResult or ErrorResult.");
             }
         }
 
@@ -316,7 +314,6 @@ public static class ResultExt
         Result<TOutSuccess, TError> result = input switch {
             SuccessResult<TInSuccess, TError>(var s) => await fn(s).ConfigureAwait(false),
             ErrorResult<TInSuccess, TError>(var e) => Error(e),
-            _ => throw new ArgumentException("Result must be SuccessResult or ErrorResult.")
         };
         return result;
     }
@@ -578,7 +575,6 @@ public static class ResultExt
         TSuccess result = input switch {
             SuccessResult<TSuccess, TError>(var s) => s,
             ErrorResult<TSuccess, TError>(var e) => await defaultValueFn(e).ConfigureAwait(false),
-            _ => throw new ArgumentException("Result must be SuccessResult or ErrorResult.")
         };
         return result;
     }
@@ -966,21 +962,15 @@ public static class ResultExt
     )
     {
         Result<TSuccess, TError> input = await taskInput.ConfigureAwait(false);
-        switch (input)
-        {
-            case SuccessResult<TSuccess, TError>(var s):
-            {
-                Result<TFnSuccess, TError> gateRes = await gateFn(s).ConfigureAwait(false);
-                return gateRes.Match<TFnSuccess, TError, Result<TSuccess, TError>>(
+        Result<TSuccess, TError> result = input switch {
+            SuccessResult<TSuccess, TError>(var s) =>
+                (await gateFn(s).ConfigureAwait(false)).Match<TFnSuccess, TError, Result<TSuccess, TError>>(
                     (_) => Success(s),
                     (e) => Error(e)
-                );
-            }
-            case ErrorResult<TSuccess, TError>(var e):
-                return Error(e);
-            default:
-                throw new ArgumentException("Result must be SuccessResult or ErrorResult.");
-        }
+                ),
+            ErrorResult<TSuccess, TError>(var e) => Error(e),
+        };
+        return result;
     }
 
 
@@ -1134,7 +1124,6 @@ public static class ResultExt
         Result<TSuccess, TOutError> result = input switch {
             SuccessResult<TSuccess, TInError>(var s) => Success(s),
             ErrorResult<TSuccess, TInError>(var e) => Error(await fn(e).ConfigureAwait(false)),
-            _ => throw new ArgumentException("Result must be SuccessResult or ErrorResult.")
         };
         return result;
     }
@@ -1216,7 +1205,6 @@ public static class ResultExt
         Result<TOutSuccess, TError> result = input switch {
             SuccessResult<TInSuccess, TError>(var s) => Success(await fn(s).ConfigureAwait(false)),
             ErrorResult<TInSuccess, TError>(var e) => Error(e),
-            _ => throw new ArgumentException("Result must be SuccessResult or ErrorResult.")
         };
         return result;
     }
@@ -1274,7 +1262,6 @@ public static class ResultExt
             SuccessResult<TSuccess, TError>(var s) => successFn(s),
             ErrorResult<TSuccess, TError>(var e) => errorFn(e),
             // This line should not be necessary, but we are dealing with C#.
-            _ => throw new ArgumentException("Result must be SuccessResult or ErrorResult.")
         };
     }
 
@@ -1388,7 +1375,6 @@ public static class ResultExt
         TResult result = res switch {
             SuccessResult<TSuccess, TError>(var s) => await successFn(s).ConfigureAwait(false),
             ErrorResult<TSuccess, TError>(var e) => await errorFn(e).ConfigureAwait(false),
-            _ => throw new ArgumentException("Result must be SuccessResult or ErrorResult.")
         };
         return result;
     }
@@ -1414,8 +1400,6 @@ public static class ResultExt
             case ErrorResult<TSuccess, TError>(var e):
                 await errorFn(e).ConfigureAwait(false);
                 break;
-            default:
-                throw new ArgumentException("Result must be SuccessResult or ErrorResult.");
         }
     }
 

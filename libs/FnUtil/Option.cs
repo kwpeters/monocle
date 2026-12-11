@@ -11,11 +11,15 @@ namespace FnUtil;
 /// <summary>
 /// Represents an optional value.  It may be a "some" Option and contain a value
 /// or it may be a "none" option.
+///
+/// The type is closed: only Some&lt;T&gt; and None&lt;T&gt;, which are declared in
+/// this assembly, derive from it, so the compiler checks that a switch over an
+/// Option handles both.
 /// </summary>
 /// <typeparam name="T">The type of the value when this Option is a Some
 /// Option</typeparam>
 [JsonConverter(typeof(OptionJsonConverterFactory))]
-public abstract record class Option<T>
+public closed record class Option<T>
 {
     //------------------------------------------------------------------------------
     // Static methods
@@ -24,14 +28,6 @@ public abstract record class Option<T>
 #pragma warning disable CA2225      // Explicit conversion method not needed.
     public static implicit operator Option<T>(None _) => new None<T>();
 #pragma warning restore CA2225
-
-    //------------------------------------------------------------------------------
-    // Constructors
-    //------------------------------------------------------------------------------
-
-    // Only None<T> and Some<T>, which are declared in this assembly, may derive
-    // from Option<T>.  The rest of FnUtil relies on those being the only cases.
-    private protected Option() { }
 
     //------------------------------------------------------------------------------
     // Properties
