@@ -292,4 +292,3 @@ so that a person or an agent can open the PNG in draw.io and edit the diagram la
 In the app, tick the option in the PNG export dialog.
 With the draw.io command line, which the `drawio-skill` uses, add the `-e` flag.
 Name the file `<name>.drawio.png`, and keep it in the document's `images` directory.
-A PNG exported without the option opens in draw.io as "Not a diagram file".
