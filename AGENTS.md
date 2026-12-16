@@ -207,6 +207,21 @@ dotnet build
 dotnet test
 ```
 
+## Executing a Plan
+
+When you execute a plan file, such as one under `plans/`,
+keep its checkboxes true.
+
+- Tick a step's checkbox (`- [ ]` becomes `- [x]`) in the plan file when the step is done.
+  Tick the last step of a task only after the task's tests pass and its review is clean.
+- Progress kept elsewhere, such as a to-do list or a skill's ledger, does not replace the ticks.
+  The plan file is what a person reads later to see what is done.
+- When several agents work on a plan, the agent that coordinates ticks the boxes.
+  Agents that implement or review a task do not edit the plan file,
+  except to record findings that the task tells them to record.
+- If a step is skipped or changed, edit the step to say so, and do not tick it.
+- Commit the ticks with the task's last commit, or in a separate commit such as `Plan: mark Task 3 done`.
+
 ## Referencing Code
 
 Write every reference to a file in this repo as a Markdown link, so the reader can jump to it.
