@@ -83,6 +83,7 @@ When some values are invalid, make invalid instances impossible to create. See [
 4. Write "modifying" operations to validate the new value first, then copy: `ValidateName(lastName, ...).MapSuccess((last) => this with { LastName = last })`.
 
 A closed set of predefined instances (an enumeration-like type whose values carry data) follows the same pattern. It exposes its instances as `static readonly` fields on the type and, in place of `Create`, a lookup such as `TryFromCode` that returns `Option<T>`.
+A set that must also accept other values is different: see section 3.5.
 
 ### 3.4 Domain types and unions
 
@@ -91,6 +92,42 @@ Because of that, one domain type can be a case of any number of unions.
 `Circle` is a case of both `Shape` and `Drawable`, with no wrapper in either.
 
 A domain type **may** use a union as the type of a property, a parameter or a return value. For example, a `Port` can hold a `LinkAddress` union. The union stays a separate type that wraps other domain types through its cases. The domain type refers to the union only as a value it holds or passes, never as something it derives from or is a case of.
+
+### 3.5 Types with well-known instances
+
+Some values come from an outside specification or a device.
+The specification names a few of them, but other values must still be accepted,
+such as class codes, driver types and port types.
+This is an open set, unlike the closed set in section 3.3, whose lookup rejects values it does not know.
+
+Expose each well-known value as a `static readonly` field of the type.
+What `Create` does next depends on what an instance holds.
+
+**The instance is only its identifying value** (for example `DtlDriverType`, a record around a `UInt16`).
+`Create` accepts any value that the type allows and builds a new instance.
+Value equality does the rest: `Create(known)` equals the static instance, so no lookup is needed.
+Do not return the static instance from `Create`, because it changes nothing a caller can observe.
+
+**The well-known instances carry more than the value** (for example `CipClassId`, whose predefined instances have a name).
+`Create` must return the predefined instance for a known value, or its data would be wrong.
+All of these rules apply:
+
+1. Expose each well-known instance as a `static readonly` field.
+2. `Create` returns the predefined instance for a known value, and a new instance for any other value.
+   Return a `Result` when `Create` can reject values.
+3. Equality stays by value, so it never depends on which instance `Create` returned.
+   The data of an unknown value is derived from the value by a fixed rule (`Class ID 0x64`),
+   so an instance made from the value alone equals the predefined instance.
+4. The data of a predefined instance must match its value.
+   Register the instances through one helper, such as `CreateKnown`, that throws when a value is predefined twice.
+   That is a programming error, and the throw makes it fail at startup.
+   A `switch` on constants gets this check from the compiler, which rejects a duplicate case.
+5. For a few values, a `switch` on constants in `Create` is enough.
+   For many, use a dictionary from value to instance.
+   Declare the dictionary before the static fields that register into it, because static fields initialize in textual order.
+6. Test that `Create` returns the same instance for each known value (`Assert.Same`),
+   that an unknown value equals an instance built by the same rule and has the derived data,
+   and that each predefined instance has the data its value calls for.
 
 ## 4. DTOs
 
@@ -327,6 +364,7 @@ See [Person.spec.cs](../libs/ExampleLib.Tests/Person.spec.cs).
 
 - For `Create`, one test for success and one for each kind of failure.
 - A test for each operation, including each failure of an operation that returns a `Result`.
+- For a type whose well-known instances carry data, the tests listed in section 3.5.
 
 ### 7.3 Domain unions
 
@@ -359,6 +397,7 @@ See [ShapeDto.spec.cs](../libs/ExampleLib.Tests/Drawing/ShapeDto.spec.cs). All s
 
 1. Create the record in its own file, following section 3.2 or 3.3.
 2. Put its factories, constants and pure operations on the type (section 3.1).
+   If it has well-known values, follow section 3.5.
 3. Add its spec file (section 7.2).
 
 ### Adding a DTO
