@@ -14,9 +14,24 @@ namespace CsDepot;
 /// modifies it.  On success the input is returned unchanged so validators can
 /// be chained with Bind.  To clean up input before validating it, see
 /// <see cref="StringNormalizers"/>.
+/// <para>
+/// The ASCII checks come in two classes of character: printable ASCII, <c>0x20</c> to
+/// <c>0x7E</c>, and visible ASCII, <c>0x21</c> to <c>0x7E</c>, which excludes the space.
+/// Both exclude the control characters, including <c>0x7F</c>.  The
+/// <c>IndexOfNon...</c> methods check bytes, and return the index of the first byte that
+/// fails, or -1, so that a caller can report where.
+/// </para>
 /// </summary>
 public static class StringValidators
 {
+    //------------------------------------------------------------------------------
+    // Constants
+    //------------------------------------------------------------------------------
+
+    private const char FirstPrintableChar = ' ';
+    private const char FirstVisibleChar = '!';
+    private const char LastVisibleChar = '~';
+
     //------------------------------------------------------------------------------
     // Static methods
     //------------------------------------------------------------------------------
@@ -75,4 +90,50 @@ public static class StringValidators
             Error(string.Create(CultureInfo.InvariantCulture, $"{fieldName} must not exceed {maxLength} UTF-16 code units.")) :
             Success(value);
     }
+
+
+    /// <summary>
+    /// Fails if the value has a character outside visible ASCII, <c>0x21</c> to <c>0x7E</c>.
+    /// The space is not visible.  An empty value passes.
+    /// </summary>
+    /// <param name="value">The string to check</param>
+    /// <param name="fieldName">The name used to identify the value in the error message</param>
+    public static Result<string, string>
+    VisibleAscii(string value, string fieldName) =>
+        value.AsSpan().ContainsAnyExceptInRange(FirstVisibleChar, LastVisibleChar) ?
+            Error($"{fieldName} must use only visible ASCII characters (0x21 to 0x7E), which exclude the space.") :
+            Success(value);
+
+
+    /// <summary>
+    /// Fails if the value has a character outside printable ASCII, <c>0x20</c> to <c>0x7E</c>.
+    /// The space is printable.  An empty value passes.
+    /// </summary>
+    /// <param name="value">The string to check</param>
+    /// <param name="fieldName">The name used to identify the value in the error message</param>
+    public static Result<string, string>
+    PrintableAscii(string value, string fieldName) =>
+        value.AsSpan().ContainsAnyExceptInRange(FirstPrintableChar, LastVisibleChar) ?
+            Error($"{fieldName} must use only printable ASCII characters (0x20 to 0x7E).") :
+            Success(value);
+
+
+    /// <summary>
+    /// The index of the first byte that is not visible ASCII, <c>0x21</c> to <c>0x7E</c>,
+    /// or -1 if every byte is.
+    /// </summary>
+    /// <param name="bytes">The bytes to check</param>
+    public static int
+    IndexOfNonVisibleAscii(ReadOnlySpan<byte> bytes) =>
+        bytes.IndexOfAnyExceptInRange((byte)FirstVisibleChar, (byte)LastVisibleChar);
+
+
+    /// <summary>
+    /// The index of the first byte that is not printable ASCII, <c>0x20</c> to <c>0x7E</c>,
+    /// or -1 if every byte is.
+    /// </summary>
+    /// <param name="bytes">The bytes to check</param>
+    public static int
+    IndexOfNonPrintableAscii(ReadOnlySpan<byte> bytes) =>
+        bytes.IndexOfAnyExceptInRange((byte)FirstPrintableChar, (byte)LastVisibleChar);
 }
